@@ -1,0 +1,9 @@
+{
+  "providers": [
+    {"name":"kaggle","kind":"kaggle","devices":["cpu","gpu","tpu"],"enabled":true},
+    {"name":"colab","kind":"colab","devices":["cpu","gpu"],"enabled":false,"reserve_cu":5},
+    {"name":"modelscope","kind":"modelscope","devices":["cpu"],"enabled":false,"free_only_confirmed":false,"until":null,"seconds_cap":0},
+    {"name":"modal","kind":"modal","devices":["cpu","gpu"],"enabled":false,"app":"free-cloud-router","free_only_confirmed":false,"until":null,"seconds_cap":0},
+    {"name":"free-vm","kind":"ssh","devices":["cpu"],"enabled":false,"host":"your-free-host","free_only_confirmed":false,"until":null,"seconds_cap":0}
+  ]
+}

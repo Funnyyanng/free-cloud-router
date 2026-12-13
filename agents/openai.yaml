@@ -1,0 +1,4 @@
+interface:
+  display_name: "通用计算与云端调度"
+  short_description: "用自己的账号连接云计算平台，按任务选择本机或云端，支持分片续跑和结果校验"
+  default_prompt: "用 $free-cloud-router 检查本人的可用平台和额度，按项目执行任务并核验结果。"

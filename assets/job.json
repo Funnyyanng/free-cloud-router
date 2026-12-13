@@ -1,0 +1,10 @@
+{
+  "device": "cpu",
+  "seconds": 300,
+  "estimated_seconds": 1,
+  "shards": [
+    {"op":"stats","values":[2,4,6]},
+    {"op":"text","text":"hello cloud"},
+    {"op":"sha256","text":"abc"}
+  ]
+}
