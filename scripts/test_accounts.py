@@ -1,6 +1,5 @@
 """Offline only. All identities and homes are synthetic."""
 import io
-import json
 import os
 from pathlib import Path
 from contextlib import redirect_stdout
@@ -41,20 +40,23 @@ class Accounts(unittest.TestCase):
             u.init("demo",["kaggle"])
         self.assertNotEqual(a.folder("demo"),b.folder("demo"))
         self.assertNotEqual(a.env()["KAGGLE_CONFIG_DIR"],b.env()["KAGGLE_CONFIG_DIR"])
-        self.assertNotEqual(a.env()["MODAL_CONFIG_PATH"],b.env()["MODAL_CONFIG_PATH"])
+        self.assertNotEqual(a.env()["XDG_CONFIG_HOME"],b.env()["XDG_CONFIG_HOME"])
         self.assertNotEqual(fcr.load(a.db),fcr.load(b.db))
         self.assertNotIn("exampleuser",a.db.read_text())
         self.assertNotIn("exampleuser",(a.folder("demo")/"pool.json").read_text())
         self.assertNotIn("exampleuser",(a.folder("demo")/"links.json").read_text())
 
+    def test_available_clients(self):
+        self.assertEqual(set(fcr.TOOLS),{"kaggle","colab"})
+
     def test_clean_env(self):
         with patch.dict(os.environ,dict(KAGGLE_KEY="sample",GOOGLE_APPLICATION_CREDENTIALS="example",
-                        MODAL_TOKEN_SECRET="sample",MODAL_PROFILE="example",PYTHONPATH="ignored",
+                        GOOGLE_CLOUD_PROJECT="example",PYTHONPATH="ignored",
                         KAGGLE_USERNAME="ignored",FCR_ENABLE_COLAB_ON_INIT="1")):
             u=self.user("one")
             cfg=u.env()
-            for k in ("KAGGLE_KEY","GOOGLE_APPLICATION_CREDENTIALS","MODAL_TOKEN_SECRET",
-                      "MODAL_PROFILE","PYTHONPATH","KAGGLE_USERNAME","FCR_ENABLE_COLAB_ON_INIT"):
+            for k in ("KAGGLE_KEY","GOOGLE_APPLICATION_CREDENTIALS","GOOGLE_CLOUD_PROJECT",
+                      "PYTHONPATH","KAGGLE_USERNAME","FCR_ENABLE_COLAB_ON_INIT"):
                 self.assertNotIn(k,cfg)
             u.init("offline",[])
             self.assertFalse(any(p["enabled"] for p in fcr.load(u.folder("offline")/"pool.json")["providers"]))
@@ -69,12 +71,12 @@ class Accounts(unittest.TestCase):
 
     def test_disconnect_and_rebind(self):
         u=self.user("one")
-        self.bind(u,"modal","workspace")
-        old=fcr.load(u.db)["modal"]["link"]
+        self.bind(u,"colab","user@example.invalid")
+        old=fcr.load(u.db)["colab"]["link"]
         fcr.save(u.db,{})
-        with self.assertRaises(fcr.Stop): u.check("modal",old)
-        self.bind(u,"modal","workspace")
-        with self.assertRaises(fcr.Stop): u.check("modal",old)
+        with self.assertRaises(fcr.Stop): u.check("colab",old)
+        self.bind(u,"colab","user@example.invalid")
+        with self.assertRaises(fcr.Stop): u.check("colab",old)
 
     def test_invalid_target(self):
         u=self.user("one")
@@ -87,7 +89,6 @@ class Accounts(unittest.TestCase):
         u=self.user("one")
         for name,out,want in [
            ("kaggle","Configuration values\n- username: demo\n- auth_method: oauth","demo"),
-           ("modal",json.dumps([{"workspace":"sample-team","active":True}]),"sample-team"),
            ("colab","Auth provider: oauth2\nEmail:  demo@example.invalid\n","demo@example.invalid")]:
             with patch.object(u,"probe",return_value=out):
                 self.assertEqual(u.identity(name),want)
@@ -114,6 +115,24 @@ class Accounts(unittest.TestCase):
             self.assertEqual(u.dispatch("plan","demo",[]),0)
             self.assertEqual(cmd.call_args.kwargs["cwd"],u.auth)
             self.assertEqual(cmd.call_args.kwargs["env"]["KAGGLE_USERNAME"],"sample")
+
+    def test_legacy_pool_checks_only_supported_accounts(self):
+        u=self.user("first")
+        self.bind(u,"kaggle","sample")
+        u.init("demo",["kaggle"])
+        d=u.folder("demo")
+        pool=fcr.load(d/"pool.json")
+        pool["providers"].append(dict(kind="modal",name="old",enabled=True,devices=["cpu"]))
+        fcr.save(d/"pool.json",pool)
+        with patch.object(u,"identity",return_value="sample") as verify,patch.object(u,"exe",return_value="mock"), \
+             patch.object(fcr,"run",return_value=SimpleNamespace(returncode=0)) as cmd:
+            self.assertEqual(u.dispatch("plan","demo",[]),0)
+            verify.assert_called_once_with("kaggle")
+            (d/".router").mkdir()
+            fcr.save(d/".router"/"state.json",{"active":{"provider":"old"}})
+            with self.assertRaises(fcr.Stop): u.dispatch("run","demo",["--execute"])
+            self.assertEqual(cmd.call_count,1)
+        self.assertEqual(fcr.load(d/"pool.json"),pool)
 
     def test_unexpected_provider_disabled(self):
         u=self.user("one")

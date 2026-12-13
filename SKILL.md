@@ -1,6 +1,6 @@
 ---
 name: free-cloud-router
-description: 通用计算与云端调度。帮助用户用自己的账号连接 Kaggle、Google Colab 和 Modal，完成安装、登录检查和按任务隔离。适用于 Python 批处理、数据清洗、模拟、模型计算、免费算力查询、GPU 选卡、断点续跑、Google Drive CloudJobs 文件交接。任务可能超出本机资源或用户希望节省额度时主动评估。
+description: 通用计算与云端调度。帮助用户用自己的账号连接 Kaggle 和 Google Colab，完成安装、登录检查和按任务隔离。适用于 Python 批处理、数据清洗、模拟、模型计算、免费算力查询、GPU 选卡、断点续跑、Google Drive CloudJobs 文件交接。任务可能超出本机资源或用户希望节省额度时主动评估。
 ---
 
 # 通用计算与云端调度

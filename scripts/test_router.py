@@ -21,10 +21,12 @@ class Routing(unittest.TestCase):
         self.job=r.read(r.ASSETS/"job.json")
         self.code=(r.ASSETS/"task.py").read_text()
         self.pool=r.read(r.ASSETS/"pool.json")["providers"]
-        self.k,self.colab,self.ms,self.m,self.s=self.pool
+        self.k,self.colab,self.ms,self.s=self.pool
+        self.alt=dict(self.s,name="second-vm",host="second-host")
+        self.pool.insert(-1,self.alt)
         self.events=[]
         self.values={}
-        for p in (self.m,self.s):
+        for p in (self.alt,self.s):
             p.update(enabled=True,free_only_confirmed=True,until="2099-01-01T00:00:00Z",seconds_cap=300)
         for patcher in (patch.object(cloud,"preflight",return_value={"owner":"test"}),
                         patch.object(cloud,"submit",side_effect=self.submit),
@@ -44,15 +46,32 @@ class Routing(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             return r.dispatch(self.root,self.job,self.code,self.pool,5,limit,0.01)
     def test_cap_switch_and_restart(self):
-        self.pool=[self.m,self.s,self.k]
+        self.pool=[self.alt,self.s,self.k]
         self.assertEqual(self.go(1),4)
         self.assertEqual(self.go(),0)
         self.assertEqual(self.go(),0)
-        self.assertEqual([e[0] for e in self.events],["modal","free-vm","kaggle"])
+        self.assertEqual([e[0] for e in self.events],["second-vm","free-vm","kaggle"])
         self.assertEqual(list(self.values.values()), [
             dict(count=3, minimum=2, maximum=6, mean=4.0),
             dict(characters=11, bytes=11, lines=1),
             dict(sha256="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")])
+    def test_retired_provider_never_selected(self):
+        legacy=dict(kind="modal",name="old",enabled=True,devices=["cpu"])
+        pool=r.read(r.ASSETS/"pool.json")["providers"]
+        self.assertEqual([x["kind"] for x in pool],["kaggle","colab","modelscope","ssh"])
+        self.assertEqual(r.current_providers([legacy,*pool]),pool)
+        with self.assertRaises(ValueError): r.validate(self.job,[legacy])
+
+    def test_removed_provider_keeps_pending_job(self):
+        with patch.object(cloud,"submit",side_effect=cloud.Pending("uncertain")):
+            with self.assertRaises(cloud.Pending): self.go()
+        state=self.root/".router/state.json"
+        before=state.read_bytes()
+        self.pool=[self.colab]
+        with self.assertRaises(cloud.Pending): self.go()
+        self.assertEqual(state.read_bytes(),before)
+        self.assertFalse(self.events)
+
     def test_uncertain_submit_never_duplicate(self):
         with patch.object(cloud,"submit",side_effect=cloud.Pending("uncertain")) as push:
             with self.assertRaises(cloud.Pending): self.go()
@@ -83,9 +102,9 @@ class Routing(unittest.TestCase):
             self.assertEqual(self.go(),0)
             self.assertTrue(all(x[1]=="cpu" for x in self.events))
     def test_unknown_or_expired(self):
-        self.pool=[self.s,self.m]
+        self.pool=[self.s,self.alt]
         self.s["free_only_confirmed"]=False
-        self.m["until"]="2000-01-01T00:00:00Z"
+        self.alt["until"]="2000-01-01T00:00:00Z"
         self.assertEqual(self.go(),3)
         self.assertFalse(self.events)
     def test_error_stops(self):
@@ -93,7 +112,7 @@ class Routing(unittest.TestCase):
             with self.assertRaises(cloud.Failed): self.go()
         self.assertEqual(len(self.events),1)
     def test_notebook(self):
-        self.ms.update(enabled=True,free_only_confirmed=True,until=self.m["until"],seconds_cap=300,_attended=True)
+        self.ms.update(enabled=True,free_only_confirmed=True,until=self.alt["until"],seconds_cap=300,_attended=True)
         self.pool=[self.ms,self.k]
         with self.assertRaises(cloud.Pending): self.go()
         rec=r.read(self.root/".router/state.json")["active"]

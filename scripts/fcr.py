@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-PACKAGES = {"kaggle":"kaggle==2.2.5", "colab":"google-colab-cli==0.8.1", "modal":"modal==1.7.0"}
+PACKAGES = {"kaggle":"kaggle==2.2.5", "colab":"google-colab-cli==0.8.1"}
 TOOLS = tuple(PACKAGES)
 ACTIONS = ("auto","run","plan","doctor","status","package","drive","receive","resolve")
 WIN = os.name == "nt"
@@ -78,7 +78,6 @@ class User:
         env.update(HOME=str(self.auth),USERPROFILE=str(self.auth),
                    XDG_CONFIG_HOME=str(self.auth/".config"),
                    KAGGLE_CONFIG_DIR=str(self.auth/".kaggle"),
-                   MODAL_CONFIG_PATH=str(self.auth/"modal.toml"),
                    PYTHONUTF8="1",PYTHONNOUSERSITE="1",PYTHONDONTWRITEBYTECODE="1",
                    PATH=str(self.bin)+os.pathsep+os.defpath)
         return env
@@ -103,7 +102,7 @@ class User:
         if run(cmd+packages).returncode:
             raise Stop("Package installation failed. Check Python and the package index.")
         for p in providers:
-            help_args={"kaggle":["auth","login","--help"],"colab":["--help"],"modal":["token","new","--help"]}
+            help_args={"kaggle":["auth","login","--help"],"colab":["--help"]}
             probe=run([self.exe(p),*help_args[p]],env=self.env(),cwd=self.auth,timeout=90,
                       stdin=subprocess.DEVNULL,capture_output=True)
             if probe.returncode:
@@ -128,11 +127,6 @@ class User:
             m=re.search(r"(?im)^Email:\s*([^\s<>]+@[^\s<>]+)\s*$",txt)
             if m:
                 return m[1].lower()
-        if p=="modal":
-            profiles=json.loads(self.probe(p,["profile","list","--json"]))
-            active=[x.get("workspace") for x in profiles if str(x.get("active")).lower()=="true"]
-            if len(active)==1 and re.fullmatch(r"[A-Za-z0-9_.-]+",active[0] or ""):
-                return active[0]
         raise Stop(p+": identity could not be verified. No job submitted.")
 
     def login(self,p):
@@ -140,11 +134,11 @@ class User:
             raise Stop("Run login in your own interactive terminal. Never send codes through chat.")
         if p in load(self.db):
             raise Stop("Already connected. Use check or disconnect before changing accounts.")
-        cmd={"kaggle":["auth","login","--force"],"colab":["usage"],"modal":["token","new","--activate"]}[p]
+        cmd={"kaggle":["auth","login","--force"],"colab":["usage"]}[p]
         if run([self.exe(p),*cmd],env=self.env(),cwd=self.auth).returncode:
             raise Stop(p+": sign-in was not completed")
         name=self.identity(p)
-        if input("Bind this "+p+" account/workspace locally: "+name+"? [y/N] ").strip().lower()!="y":
+        if input("Bind this "+p+" account locally: "+name+"? [y/N] ").strip().lower()!="y":
             raise Stop("Not linked. The provider may retain its own session.")
         db=load(self.db)
         db[p]={"identity":fingerprint(p,name),"link":secrets.token_hex(16)}
@@ -180,11 +174,9 @@ class User:
         router.main(["init",str(d),"--project",name])
         pool=load(d/"pool.json")
         for item in pool["providers"]:
-            item["enabled"]=item["kind"] in providers and item["kind"]!="modal"
+            item["enabled"]=item["kind"] in providers
         save(d/"pool.json",pool)
         save(d/"links.json",{p:db[p]["link"] for p in providers})
-        if "modal" in providers:
-            print("Modal stays disabled until you verify a zero-spend limit and configure pool.json.")
 
     def dispatch(self,action,name,args):
         import router
@@ -208,11 +200,14 @@ class User:
             if job.get("local_only"):
                 raise Stop("This job is local only")
             links=load(d/"links.json")
-            pool=load(d/"pool.json")["providers"]
+            pool=router.current_providers(load(d/"pool.json")["providers"])
             enabled={p["kind"] for p in pool if p.get("enabled") is True}
             state=load(d/".router"/"state.json")
             if state.get("active"):
-                enabled.update(p["kind"] for p in pool if p["name"]==state["active"]["provider"])
+                matches=[p for p in pool if p["name"]==state["active"]["provider"]]
+                if not matches:
+                    raise Stop("Previous provider unavailable. Check the outstanding job before resuming.")
+                enabled.update(p["kind"] for p in matches)
             if not enabled or not enabled.issubset(TOOLS) or not enabled.issubset(links):
                 raise Stop("No authorized remote provider for this job. Check init --providers.")
             for p in sorted(enabled):

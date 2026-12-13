@@ -36,21 +36,19 @@
 
 每片用 colab run -s 唯一名称 执行并自动释放，只发送本片代码和参数。该调用同步等待，--wait 不能中断已提交的分片。避免同时从多个目录提交。若提交或释放不明，检查 colab sessions 与 colab log -s 任务名，只能停止本次创建的同名实例。确知已释放且结果不可恢复时再按故障处理步骤 resolve。不得使用 stop --all。
 
-## Modal 与 SSH
+## SSH
 
-两个模板入口默认关闭。只能在用户已确认所属账户和计费边界后启用。三个条件同时满足才允许调度。
+SSH 模板入口默认关闭。只能在用户已确认所属账户和计费边界后启用。三个条件同时满足才允许调度。
 
 - 设置 `enabled` 与 `free_only_confirmed` 为布尔值 true。该声明由用户确认，脚本无法代替服务商验证账单。
 - 设置 `until` 为真实免费到期时刻，使用带时区的 ISO 8601 日期。至少留出执行上限和 120 秒缓冲。
 - 设置 `seconds_cap` 为本期独享的保守秒数。手动换期前重新核实实际余额。不同硬件价格可能不同，建议每个入口只配置一种设备。不要根据宣传的赠送额度自动推算实时余额。
 
-Modal 使用安装了 modal Python SDK 的解释器，已验证接口版本 1.7.0。要求已登录、有同名 app、平台端已确认无法产生自付费用。若不能设置有效的零自付限制，保持关闭。默认启动无外网的 Python 3.12 Debian slim Sandbox，1 CPU、2048 MiB、可选 T4，不预装数据科学组件。由 SDK 进行身份验证。核对 [预算](https://modal.com/docs/guide/budgets) 和 [用量](https://modal.com/docs/guide/billing)。
-
 SSH 仅连接已存在、允许批处理且计算、磁盘、流量均在免费范围内的主机。host 填本地已验证的 SSH 别名，需要免交互认证、python3 和 GNU timeout，GPU 主机另需 nvidia-smi。远端保留 ~/.free-cloud-router 下每次运行的脚本、out、err 和 rc，注意磁盘余量。不会购买、创建或释放机器。仅有网页版 Notebook 的平台不能直接当 SSH 使用。
 
 ## 故障处理
 
-检查 `status` 的 active.name 和 ref，在原平台核实。Kaggle 运行 `kaggle kernels status <ref>`，Modal 在原工作区查 Sandbox，SSH 查看对应目录的 rc。网络错误或输出未就绪先重跑原命令取回，切勿直接重投。仅在确认任务未被接收或已经结束且结果无法取回时运行 `python3.12 scripts/fcr.py resolve 任务名 --confirmed-inactive <active.name>`（旧项目用 router.py 并传入目录），然后重新运行。resolve 不会取消远端作业。重试窗口只在本机进程存活时有效。所有平台都无余额时暂停，不购买额度。
+检查 `status` 的 active.name 和 ref，在原平台核实。Kaggle 运行 `kaggle kernels status <ref>`，SSH 查看对应目录的 rc。网络错误或输出未就绪先重跑原命令取回，切勿直接重投。仅在确认任务未被接收或已经结束且结果无法取回时运行 `python3.12 scripts/fcr.py resolve 任务名 --confirmed-inactive <active.name>`（旧项目用 router.py 并传入目录），然后重新运行。resolve 不会取消远端作业。重试窗口只在本机进程存活时有效。所有平台都无余额时暂停，不购买额度。
 
 ## ModelScope 魔搭免费 Notebook
 

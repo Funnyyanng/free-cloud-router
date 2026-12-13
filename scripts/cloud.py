@@ -96,15 +96,6 @@ def preflight(p, job):
         if rc or (device == "gpu" and "GPU " not in out):
             raise Skip("SSH, python3, timeout or accelerator unavailable")
         return {}
-    if kind == "modal":
-        if device == "tpu":
-            raise Skip("TPU unsupported")
-        try:
-            import modal
-            modal.App.lookup(p["app"], create_if_missing=False)
-        except Exception:
-            raise Skip("Modal SDK, profile or pre-existing app unavailable")
-        return {}
     raise Skip("unknown provider")
 
 def program(code, shard, key, file_output=False, device="cpu"):
@@ -173,19 +164,8 @@ def submit(p, job, rec, src, save):
         if rc or "successfully pushed" not in out or rec["ref"] not in out:
             raise Pending("Kaggle submission uncertain; recheck kernel by ID")
         return
-    if kind == "modal":
-        import modal
-        app = modal.App.lookup(p["app"], create_if_missing=False)
-        try:
-            sb = modal.Sandbox.create("python","-c",src, app=app, name=rec["name"],
-                    image=modal.Image.debian_slim(python_version="3.12"),
-                    timeout=n, block_network=True, cpu=1.0, memory=2048,
-                    gpu="T4" if device=="gpu" else None)
-        except modal.exception.ResourceExhaustedError:
-            raise Skip("Modal rejected job: resources exhausted")
-        rec["ref"] = sb.object_id
-        save()
-        return
+    if kind != "ssh":
+        raise Failed("unsupported submission provider")
     # Start a bounded remote process only on a pre-existing, authorized host.
     path = ".free-cloud-router/"+rec["name"]
     cmd = ("umask 077; mkdir -p .free-cloud-router && mkdir "+path+" && cd "+path+
@@ -233,16 +213,8 @@ def collect(p, rec):
             if rc or not output.is_file():
                 raise Pending("Kaggle result not ready")
             return True, parse_result(output.read_text(), rec["key"], True)
-    if kind == "modal":
-        import modal
-        sb = (modal.Sandbox.from_id(rec["ref"]) if rec["ref"] else
-              modal.Sandbox.from_name(p["app"], rec["name"], include_terminated=True))
-        rc = sb.poll()
-        if rc is None:
-            return False, None
-        if rc:
-            raise Failed("Modal task exited "+str(rc))
-        return True, parse_result(sb.stdout.read(), rec["key"])
+    if kind != "ssh":
+        raise Pending("unsupported provider, verify outstanding job before resuming")
     path = ".free-cloud-router/"+rec["name"]
     rc, out = call(ssh_args(p)+["cd "+path+" && { if test -f rc; then cat rc; cat out; else echo running; fi; }"])
     if rc:

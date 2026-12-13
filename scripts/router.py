@@ -34,6 +34,11 @@ def read(path, default=None):
         return default
     return json.loads(path.read_text(encoding="utf-8"))
 
+def current_providers(providers):
+    # v0.1.0 pools may still contain this retired entry, even when enabled.
+    # Do not rewrite users' pools or touch existing checkpoints.
+    return [p for p in providers if p["kind"] != "modal"]
+
 def validate(job, providers):
     if job.get("device") not in ("cpu","gpu","tpu") or type(job.get("seconds"))!=int or not 30<=job["seconds"]<=43200:
         raise ValueError("set device cpu/gpu/tpu and seconds 30..43200")
@@ -49,12 +54,10 @@ def validate(job, providers):
         if not re.fullmatch("[a-zA-Z0-9_-]{1,48}",name) or name in names:
             raise ValueError("invalid or duplicate provider")
         names.add(name)
-        if p["kind"] not in ("kaggle","colab","modelscope","ssh","modal") or not isinstance(p["devices"],list):
+        if p["kind"] not in ("kaggle","colab","modelscope","ssh") or not isinstance(p["devices"],list):
             raise ValueError("invalid provider type or devices")
         if p.get("enabled") is True and p["kind"]=="ssh":
             cloud.ssh_args(p)
-        if p["kind"]=="modal" and not re.fullmatch("[a-zA-Z0-9_-]{1,64}",p["app"]):
-            raise ValueError("invalid app")
 
 def budget(p, job, used):
     if p.get("enabled") is not True:
@@ -152,6 +155,8 @@ def dispatch(root, job, code, providers, wait, limit, poll, plan=False, tracker=
         active=state["active"]
         if active and active["run"]!=runid:
             raise Pending("restore original task.py/job.json before reconciling "+active["name"])
+        if active and not any(identity(p)==active["identity"] for p in providers):
+            raise Pending("previous provider unavailable, verify outstanding job before resuming")
         deadline=time.monotonic()+wait
         if tracker is None:
             tracker=[0]
@@ -332,7 +337,7 @@ def main(argv=None):
             log("released",name=rec["name"])
             return 0
     job=read(root/"job.json")
-    providers=read(root/"pool.json")["providers"]
+    providers=current_providers(read(root/"pool.json")["providers"])
     validate(job,providers)
     if opt.action=="drive":
         result=workspace.drive(root,job,(root/"task.py").read_text(encoding="utf-8"),opt.drive_root,opt.execute)
